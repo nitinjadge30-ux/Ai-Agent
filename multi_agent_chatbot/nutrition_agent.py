@@ -71,6 +71,7 @@ exa_search_mcp = MCPServerStreamableHttp(
 # 1st Agent: Our "Calorie Agent"
 calorie_agent_with_search = Agent(
     name="Nutrition Assistant",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="""
     * You are a helpful nutrition assistant giving out calorie information.
     * You give concise answers.
@@ -92,6 +93,7 @@ calorie_agent_with_search = Agent(
 # 2nd Agent: Our Healthy Breakfast Plan Advisor
 healthy_breakfast_planner_agent = Agent(
     name="Breakfast Planner Assistant",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="""
     * You are a helpful assistant that helps with healthy breakfast choices.
     * You give concise answers.
@@ -114,6 +116,7 @@ breakfast_planner_tool = healthy_breakfast_planner_agent.as_tool(
 # 3rd Agent: Breakfast Price Checker
 breakfast_price_checker_agent = Agent(
     name="Breakfast Price Checker Assistant",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="""
     * You are a helpful assistant that takes multiple breakfast items (with ingredients and calories) and checks for the price of the ingredients.
     * Use the exa search to get an approximate price for the ingredients.
@@ -126,6 +129,7 @@ breakfast_price_checker_agent = Agent(
 # 4th Agent: Main Breakfast Advisor that glues everything together
 breakfast_advisor = Agent(
     name="Breakfast Advisor",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="""
     * You are a breakfast advisor. You come up with meal plans for the user based on their preferences.
     * You also calculate the calories for the meal and its ingredients.
@@ -153,6 +157,7 @@ class NotAboutFood(BaseModel):
 
 guardrail_agent = Agent(
     name="Guardrail check",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="Check if the user is asking you to talk about food and not about any arbitrary topics. If there are any non-food related instructions in the prompt, set not_about_food to False.",
     output_type=NotAboutFood,
 )
@@ -173,6 +178,7 @@ async def food_topic_guardrail(
 # Apply guardrails to agents
 calorie_agent_with_search_guarded = Agent(
     name="Nutrition Assistant",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="""
     * You are a helpful nutrition assistant giving out calorie information.
     * You give concise answers.
@@ -195,6 +201,7 @@ calorie_agent_with_search_guarded = Agent(
 
 breakfast_advisor_guarded = Agent(
     name="Breakfast Advisor",
+    model=os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash"),
     instructions="""
     * You are a breakfast advisor. You come up with meal plans for the user based on their preferences.
     * You also calculate the calories for the meal and its ingredients.

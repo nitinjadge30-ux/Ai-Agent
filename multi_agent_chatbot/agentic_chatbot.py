@@ -2,11 +2,29 @@ import os
 
 import chainlit as cl
 import dotenv
-from agents import InputGuardrailTripwireTriggered, Runner, SQLiteSession
-from nutrition_agent import exa_search_mcp, nutrition_agent
+from agents import (
+    InputGuardrailTripwireTriggered,
+    Runner,
+    SQLiteSession,
+    set_default_openai_api,
+    set_default_openai_client,
+    set_tracing_disabled,
+)
+from openai import AsyncOpenAI
 from openai.types.responses import ResponseTextDeltaEvent
 
 dotenv.load_dotenv()
+
+set_tracing_disabled(True)
+set_default_openai_api("chat_completions")
+set_default_openai_client(
+    AsyncOpenAI(
+        api_key=os.getenv("OPENAI_API_KEY"),
+        base_url=os.getenv("OPENAI_BASE_URL"),
+    )
+)
+
+from nutrition_agent import exa_search_mcp, nutrition_agent
 
 
 @cl.on_chat_start

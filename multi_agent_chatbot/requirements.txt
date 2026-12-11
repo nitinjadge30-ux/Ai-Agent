@@ -1,0 +1,7 @@
+chainlit
+openai-agents
+openai
+python-dotenv
+chromadb
+pydantic
+mcp
