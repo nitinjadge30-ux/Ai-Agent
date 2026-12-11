@@ -5,3 +5,5 @@ python-dotenv
 chromadb
 pydantic
 mcp
+opentelemetry-api==1.38.0
+opentelemetry-sdk==1.38.0
