@@ -1,10 +1,13 @@
+import asyncio
+import json
 import os
-from typing import List, Dict
+import urllib.error
+import urllib.request
+from typing import Any, Dict, List
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
-from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 load_dotenv()
@@ -34,22 +37,34 @@ def clean_env(name: str, default: str = "") -> str:
     return val
 
 
-def get_client() -> AsyncOpenAI:
-    api_key = clean_env("OPENAI_API_KEY")
-    if not api_key or api_key == "PASTE_YOUR_GEMINI_AISTUDIO_KEY_HERE":
-        raise HTTPException(
-            status_code=500,
-            detail="OPENAI_API_KEY is not configured. Add your Google AI Studio key (AIza...) in Render Environment Variables.",
-        )
-    if api_key.startswith("AQ."):
-        raise HTTPException(
-            status_code=400,
-            detail="Your OPENAI_API_KEY starts with 'AQ.', which does not work with generativelanguage.googleapis.com. Replace it with an AIza... key from https://aistudio.google.com/apikey",
-        )
-    base_url = clean_env(
-        "OPENAI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
+def _call_gemini(api_key: str, model: str, payload: Dict[str, Any]) -> str:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key,
+        },
+        method="POST",
     )
-    return AsyncOpenAI(api_key=api_key, base_url=base_url)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=exc.code, detail=err_body)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+    candidates = body.get("candidates") or []
+    if not candidates:
+        raise HTTPException(status_code=500, detail=f"Empty Gemini response: {body}")
+
+    parts = candidates[0].get("content", {}).get("parts") or []
+    texts = [p["text"] for p in parts if "text" in p and not p.get("thought")]
+    return "\n".join(texts).strip() or "No response generated."
 
 
 @app.api_route("/health", methods=["GET", "HEAD"])
@@ -59,31 +74,33 @@ async def health():
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
-    client = get_client()
+    api_key = clean_env("GEMINI_API_KEY") or clean_env("OPENAI_API_KEY")
+    if not api_key or api_key == "PASTE_YOUR_GEMINI_AISTUDIO_KEY_HERE":
+        raise HTTPException(
+            status_code=500,
+            detail="API key is not configured. Set OPENAI_API_KEY (or GEMINI_API_KEY) in Render Environment Variables.",
+        )
+
     model = clean_env("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash")
 
-    history: List[Dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    contents: List[Dict[str, Any]] = []
     for m in req.messages[-20:]:
-        if m.role in ("user", "assistant") and m.content.strip():
-            history.append({"role": m.role, "content": m.content})
+        text = m.content.strip()
+        if not text:
+            continue
+        role = "model" if m.role == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": text}]})
 
-    try:
-        response = await client.chat.completions.create(
-            model=model,
-            messages=history,
-        )
-        reply = response.choices[0].message.content or ""
-        return {"reply": reply, "model": model}
-    except Exception as exc:
-        err_detail = str(exc)
-        resp = getattr(exc, "response", None)
-        if resp is not None:
-            try:
-                err_detail = f"{err_detail} | {resp.text}"
-            except Exception:
-                pass
-        print(f"Chat error: {err_detail}", flush=True)
-        raise HTTPException(status_code=500, detail=err_detail)
+    if not contents:
+        raise HTTPException(status_code=400, detail="Empty message")
+
+    payload: Dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+        "contents": contents,
+    }
+
+    reply = await asyncio.to_thread(_call_gemini, api_key, model, payload)
+    return {"reply": reply, "model": model}
 
 
 HTML_PAGE = """<!DOCTYPE html>
