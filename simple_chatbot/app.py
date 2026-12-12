@@ -27,20 +27,32 @@ class ChatRequest(BaseModel):
     messages: List[ChatMessage]
 
 
+def clean_env(name: str, default: str = "") -> str:
+    val = os.getenv(name, default).strip().strip('"').strip("'")
+    if val.startswith("[") and "](" in val and val.endswith(")"):
+        val = val.split("](", 1)[1][:-1]
+    return val
+
+
 def get_client() -> AsyncOpenAI:
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    api_key = clean_env("OPENAI_API_KEY")
     if not api_key or api_key == "PASTE_YOUR_GEMINI_AISTUDIO_KEY_HERE":
         raise HTTPException(
             status_code=500,
             detail="OPENAI_API_KEY is not configured. Add your Google AI Studio key (AIza...) in Render Environment Variables.",
         )
-    base_url = os.getenv(
+    if api_key.startswith("AQ."):
+        raise HTTPException(
+            status_code=400,
+            detail="Your OPENAI_API_KEY starts with 'AQ.', which does not work with generativelanguage.googleapis.com. Replace it with an AIza... key from https://aistudio.google.com/apikey",
+        )
+    base_url = clean_env(
         "OPENAI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
-    ).strip()
+    )
     return AsyncOpenAI(api_key=api_key, base_url=base_url)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health():
     return {"status": "ok"}
 
@@ -48,7 +60,7 @@ async def health():
 @app.post("/api/chat")
 async def chat(req: ChatRequest):
     client = get_client()
-    model = os.getenv("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash").strip()
+    model = clean_env("OPENAI_DEFAULT_MODEL", "gemini-2.5-flash")
 
     history: List[Dict[str, str]] = [{"role": "system", "content": SYSTEM_PROMPT}]
     for m in req.messages[-20:]:
@@ -63,7 +75,15 @@ async def chat(req: ChatRequest):
         reply = response.choices[0].message.content or ""
         return {"reply": reply, "model": model}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        err_detail = str(exc)
+        resp = getattr(exc, "response", None)
+        if resp is not None:
+            try:
+                err_detail = f"{err_detail} | {resp.text}"
+            except Exception:
+                pass
+        print(f"Chat error: {err_detail}", flush=True)
+        raise HTTPException(status_code=500, detail=err_detail)
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -278,6 +298,6 @@ HTML_PAGE = """<!DOCTYPE html>
 """
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 async def index():
     return HTML_PAGE
